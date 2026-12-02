@@ -97,9 +97,9 @@ unsafe fn with_abstract<R, F: FnOnce() -> R>(
 pub(crate) struct SessionInner {
     pub(crate) raw: *mut raw::LIBSSH2_SESSION,
     #[cfg(unix)]
-    tcp: Option<Box<dyn AsRawFd>>,
+    tcp: Option<Box<dyn AsRawFd + Send>>,
     #[cfg(windows)]
-    tcp: Option<Box<dyn AsRawSocket>>,
+    tcp: Option<Box<dyn AsRawSocket + Send>>,
 }
 
 // The compiler doesn't know that it is Send safe because of the raw
@@ -309,7 +309,7 @@ impl Session {
     /// concurrently elsewhere for the duration of this session as it may
     /// interfere with the protocol.
     #[cfg(unix)]
-    pub fn set_tcp_stream<S: 'static + AsRawFd>(&mut self, stream: S) {
+    pub fn set_tcp_stream<S: 'static + AsRawFd + Send>(&mut self, stream: S) {
         let mut inner = self.inner();
         let _ = inner.tcp.replace(Box::new(stream));
     }
@@ -321,7 +321,7 @@ impl Session {
     /// concurrently elsewhere for the duration of this session as it may
     /// interfere with the protocol.
     #[cfg(windows)]
-    pub fn set_tcp_stream<S: 'static + AsRawSocket>(&mut self, stream: S) {
+    pub fn set_tcp_stream<S: 'static + AsRawSocket + Send>(&mut self, stream: S) {
         let mut inner = self.inner();
         let _ = inner.tcp.replace(Box::new(stream));
     }
