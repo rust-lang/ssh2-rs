@@ -22,7 +22,11 @@ const MIN_LIBSSH2_VERSION: semver::Version = semver::Version::new(1, 10, 0);
 fn main() {
     let zlib_ng_compat = env::var("CARGO_FEATURE_ZLIB_NG_COMPAT").is_ok();
 
-    if !zlib_ng_compat && try_vcpkg() {
+    // Set `LIBSSH2_SYS_NO_VENDOR` to require the system copy: fail instead of
+    // falling back to the bundled one when it cannot be found.
+    let no_vendor = env::var_os("LIBSSH2_SYS_NO_VENDOR").map_or(false, |s| s != "0");
+    println!("cargo:rerun-if-env-changed=LIBSSH2_SYS_NO_VENDOR");
+    if !zlib_ng_compat && !no_vendor && try_vcpkg() {
         return;
     }
 
@@ -30,13 +34,26 @@ fn main() {
     // can lead to having two copies of libssl loaded at once.
     // See https://github.com/alexcrichton/ssh2-rs/pull/88
     println!("cargo:rerun-if-env-changed=LIBSSH2_SYS_USE_PKG_CONFIG");
-    if env::var("LIBSSH2_SYS_USE_PKG_CONFIG").is_ok() {
+    if no_vendor || env::var("LIBSSH2_SYS_USE_PKG_CONFIG").is_ok() {
         if zlib_ng_compat {
             panic!(
-                "LIBSSH2_SYS_USE_PKG_CONFIG set, but cannot use zlib-ng-compat with system libssh2"
+                "LIBSSH2_SYS_USE_PKG_CONFIG or LIBSSH2_SYS_NO_VENDOR set, but cannot use zlib-ng-compat with system libssh2"
             );
         }
-        if let Ok(lib) = pkg_config::find_library("libssh2") {
+        let probe = pkg_config::find_library("libssh2");
+        if let Err(e) = &probe {
+            if no_vendor {
+                panic!(
+                    "LIBSSH2_SYS_NO_VENDOR set, but system libssh2 was not found: {}",
+                    e
+                );
+            }
+            println!(
+                "cargo:warning=system libssh2 not found, using bundled copy: {}",
+                e
+            );
+        }
+        if let Ok(lib) = probe {
             if semver::Version::parse(&lib.version).unwrap() < MIN_LIBSSH2_VERSION {
                 println!(
                     "cargo:warning=libssh2 {} is older than the recommended minimum {}",
