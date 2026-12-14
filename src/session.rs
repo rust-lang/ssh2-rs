@@ -416,14 +416,9 @@ impl Session {
 
                 let prompts: Vec<Prompt> = prompts
                     .iter()
-                    .map(|item| {
-                        let data = unsafe {
-                            slice::from_raw_parts(item.text as *const u8, item.length as usize)
-                        };
-                        Prompt {
-                            text: String::from_utf8_lossy(data),
-                            echo: item.echo != 0,
-                        }
+                    .map(|item| Prompt {
+                        text: kbdint_prompt_text(item),
+                        echo: item.echo != 0,
                     })
                     .collect();
 
@@ -1197,4 +1192,34 @@ impl ScpFileStat {
     pub fn is_file(&self) -> bool {
         self.mode() & (libc::S_IFMT as i32) == (libc::S_IFREG as i32)
     }
+}
+
+/// Returns the text of a keyboard-interactive prompt.
+///
+/// libssh2 stores an empty prompt as a null pointer with a length of 0, and
+/// `slice::from_raw_parts` must not be given a null pointer.
+fn kbdint_prompt_text(item: &raw::LIBSSH2_USERAUTH_KBDINT_PROMPT) -> Cow<'_, str> {
+    if item.text.is_null() {
+        return Cow::Borrowed("");
+    }
+    let data = unsafe { slice::from_raw_parts(item.text as *const u8, item.length as usize) };
+    String::from_utf8_lossy(data)
+}
+
+#[test]
+fn kbdint_prompt_text_null() {
+    let empty = raw::LIBSSH2_USERAUTH_KBDINT_PROMPT {
+        text: null_mut(),
+        length: 0,
+        echo: 0,
+    };
+    assert_eq!(kbdint_prompt_text(&empty), "");
+
+    let mut text = *b"Password: ";
+    let prompt = raw::LIBSSH2_USERAUTH_KBDINT_PROMPT {
+        text: text.as_mut_ptr(),
+        length: text.len(),
+        echo: 0,
+    };
+    assert_eq!(kbdint_prompt_text(&prompt), "Password: ");
 }
