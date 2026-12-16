@@ -218,12 +218,23 @@ fn shutdown_with_open_file_keeps_sftp_usable() {
 
 #[cfg(unix)]
 #[test]
+fn directory_reads_and_realpath_preserve_filename_bytes() {
+    check_filename_bytes("entry-文件".as_bytes());
+}
+
+// The macOS CI filesystem rejects invalid UTF-8 before SFTP sees the name.
+#[cfg(target_os = "linux")]
+#[test]
 fn non_utf8_names_survive_directory_reads_and_realpath() {
+    check_filename_bytes(b"entry-\xff");
+}
+
+#[cfg(unix)]
+fn check_filename_bytes(name: &[u8]) {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
     let td = TempDir::new().unwrap();
-    let name = b"entry-\xff";
     let path = td.path().join(OsStr::from_bytes(name));
     File::create(&path).unwrap();
     let sess = ::authed_session();
