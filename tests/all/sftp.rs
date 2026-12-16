@@ -60,6 +60,41 @@ fn ops() {
 }
 
 #[test]
+fn directory_eof_is_distinct_from_a_read_error() {
+    let td = TempDir::new().unwrap();
+    let sess = ::authed_session();
+    let sftp = sess.sftp().unwrap();
+    let mut empty = sftp.opendir(td.path()).unwrap();
+    while let Some((name, _)) = empty.readdir_bytes().unwrap() {
+        assert!(name == b"." || name == b"..");
+    }
+
+    let mut entries = sftp.opendir(td.path()).unwrap();
+    while let Some((name, _)) = entries.readdir_next().unwrap() {
+        assert!(name == ::std::path::Path::new(".") || name == ::std::path::Path::new(".."));
+    }
+
+    let mut legacy = sftp.opendir(td.path()).unwrap();
+    let eof = loop {
+        match legacy.readdir() {
+            Ok((name, _)) => {
+                assert!(name == ::std::path::Path::new(".") || name == ::std::path::Path::new(".."))
+            }
+            Err(error) => break error,
+        }
+    };
+    assert_eq!(eof.message(), "no more files");
+
+    File::create(td.path().join("item")).unwrap();
+    let mut dir = sftp.opendir(td.path()).unwrap();
+    assert!(dir.readdir_next().unwrap().is_some());
+    dir.close().unwrap();
+    assert!(dir.readdir_bytes().is_err());
+    assert!(dir.readdir_next().is_err());
+    assert!(dir.readdir().is_err());
+}
+
+#[test]
 fn not_found() {
     let td = TempDir::new().unwrap();
 
@@ -179,4 +214,39 @@ fn shutdown_with_open_file_keeps_sftp_usable() {
     sftp.stat(&td.path().join("open")).unwrap();
     drop(file);
     sftp.shutdown().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_reads_and_realpath_preserve_filename_bytes() {
+    check_filename_bytes("entry-文件".as_bytes());
+}
+
+// The macOS CI filesystem rejects invalid UTF-8 before SFTP sees the name.
+#[cfg(target_os = "linux")]
+#[test]
+fn non_utf8_names_survive_directory_reads_and_realpath() {
+    check_filename_bytes(b"entry-\xff");
+}
+
+#[cfg(unix)]
+fn check_filename_bytes(name: &[u8]) {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let td = TempDir::new().unwrap();
+    let path = td.path().join(OsStr::from_bytes(name));
+    File::create(&path).unwrap();
+    let sess = ::authed_session();
+    let sftp = sess.sftp().unwrap();
+    let mut dir = sftp.opendir(td.path()).unwrap();
+    let mut found = false;
+    while let Some((bytes, _)) = dir.readdir_bytes().unwrap() {
+        found |= bytes == name;
+    }
+    assert!(found);
+    assert_eq!(
+        sftp.realpath_bytes(&path).unwrap(),
+        path.canonicalize().unwrap().as_os_str().as_bytes()
+    );
 }
