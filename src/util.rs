@@ -38,15 +38,20 @@ pub fn path2bytes(p: &Path) -> Result<Cow<'_, [u8]>, Error> {
 }
 
 #[cfg(unix)]
-pub fn mkpath(bytes: &[u8]) -> PathBuf {
+pub fn mkpath(bytes: &[u8]) -> Result<PathBuf, Error> {
     use std::ffi::OsStr;
     use std::os::unix::prelude::*;
-    PathBuf::from(OsStr::from_bytes(bytes))
+    Ok(PathBuf::from(OsStr::from_bytes(bytes)))
 }
 #[cfg(windows)]
-pub fn mkpath(bytes: &[u8]) -> PathBuf {
+pub fn mkpath(bytes: &[u8]) -> Result<PathBuf, Error> {
     use std::str;
-    PathBuf::from(str::from_utf8(bytes).unwrap())
+    str::from_utf8(bytes).map(PathBuf::from).map_err(|_| {
+        Error::new(
+            ErrorCode::Session(raw::LIBSSH2_ERROR_INVAL),
+            "path is not valid UTF-8",
+        )
+    })
 }
 
 fn check(b: Cow<[u8]>) -> Result<Cow<[u8]>, Error> {
@@ -58,4 +63,19 @@ fn check(b: Cow<[u8]>) -> Result<Cow<[u8]>, Error> {
     } else {
         Ok(b)
     }
+}
+
+#[test]
+fn remote_path_conversion_handles_non_utf8() {
+    assert_eq!(mkpath(b"abc").unwrap(), Path::new("abc"));
+    #[cfg(windows)]
+    assert_eq!(
+        mkpath(b"\xff").unwrap_err().code(),
+        ErrorCode::Session(raw::LIBSSH2_ERROR_INVAL)
+    );
+    #[cfg(unix)]
+    assert_eq!(
+        path2bytes(&mkpath(b"\xff").unwrap()).unwrap().as_ref(),
+        b"\xff"
+    );
 }

@@ -386,10 +386,9 @@ impl Sftp {
                 break;
             }
         }
-        Self::rc(&locked, rc).map(move |_| {
-            unsafe { ret.set_len(rc as usize) }
-            util::mkpath(&ret)
-        })
+        Self::rc(&locked, rc)?;
+        unsafe { ret.set_len(rc as usize) }
+        util::mkpath(&ret)
     }
 
     /// Rename a filesystem object on the remote filesystem.
@@ -629,12 +628,11 @@ impl File {
                 "no more files",
             ))
         } else {
-            self.rc(&locked, rc).map(move |_| {
-                unsafe {
-                    buf.set_len(rc as usize);
-                }
-                (util::mkpath(&buf), FileStat::from_raw(&stat))
-            })
+            self.rc(&locked, rc)?;
+            unsafe {
+                buf.set_len(rc as usize);
+            }
+            Ok((util::mkpath(&buf)?, FileStat::from_raw(&stat)))
         }
     }
 

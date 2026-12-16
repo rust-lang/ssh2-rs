@@ -137,14 +137,14 @@ impl Agent {
         Ok(())
     }
 
-    /// Get the custom agent socket path, if set.
+    /// Get the custom agent socket path, if set and representable locally.
     pub fn identity_path(&self) -> Option<PathBuf> {
         unsafe {
             let ptr = raw::libssh2_agent_get_identity_path(self.raw);
             if ptr.is_null() {
                 None
             } else {
-                Some(util::mkpath(CStr::from_ptr(ptr).to_bytes()))
+                util::mkpath(CStr::from_ptr(ptr).to_bytes()).ok()
             }
         }
     }
