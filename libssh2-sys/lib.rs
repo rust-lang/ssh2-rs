@@ -758,15 +758,12 @@ pub fn init() {
     use std::sync::Once;
 
     static INIT: Once = Once::new();
+    // We never call `libssh2_exit`: it modifies global state without any
+    // synchronization, and other threads may still be using libssh2 when the
+    // process exits. The OS reclaims everything at that point anyway.
     INIT.call_once(|| unsafe {
         platform_init();
-        assert_eq!(libc::atexit(shutdown), 0);
     });
-    extern "C" fn shutdown() {
-        unsafe {
-            libssh2_exit();
-        }
-    }
 
     #[cfg(unix)]
     unsafe fn platform_init() {
